@@ -204,6 +204,7 @@ typedef struct AlteredTableInfo
 	List	   *constraints;	/* List of NewConstraint */
 	List	   *newvals;		/* List of NewColumnValue */
 	List	   *afterStmts;		/* List of utility command parsetrees */
+	bool		check_visible_columns; /* a user column was dropped */
 	bool		verify_new_notnull; /* T if we should recheck NOT NULL */
 	int			rewrite;		/* Reason for forced rewrite, if any */
 	bool		chgAccessMethod;	/* T if SET ACCESS METHOD is used */
@@ -6209,6 +6210,36 @@ ATRewriteTables(AlterTableStmt *parsetree, List **wqueue, LOCKMODE lockmode,
 	{
 		AlteredTableInfo *tab = (AlteredTableInfo *) lfirst(ltab);
 
+		if (tab->check_visible_columns)
+		{
+			Relation	rel = try_relation_open(tab->relid, NoLock);
+
+			if (rel)
+			{
+				TupleDesc	desc = RelationGetDescr(rel);
+				bool		has_invisible = false;
+				bool		has_visible = false;
+
+				for (int i = 0; i < desc->natts; i++)
+				{
+					Form_pg_attribute attr = TupleDescAttr(desc, i);
+
+					if (attr->attisdropped)
+						continue;
+					if (attr->attisinvisible)
+						has_invisible = true;
+					else
+						has_visible = true;
+				}
+
+				if (has_invisible && !has_visible)
+					ereport(ERROR,
+							(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+							 errmsg("table must have at least one column that is not invisible")));
+				relation_close(rel, NoLock);
+			}
+		}
+
 		/* Relations without storage may be ignored here */
 		if (!RELKIND_HAS_STORAGE(tab->relkind))
 			continue;
@@ -10069,9 +10100,26 @@ ATExecDropColumn(List **wqueue, Relation rel, const char *colName,
 
 	if (!recursing)
 	{
-		/* Recursion has ended, drop everything that was collected */
-		performMultipleDeletions(addrs, behavior, 0);
+		List	   *column_relids = NIL;
+		ListCell   *lc;
+
+		/* Recursion has ended, drop everything that was collected. */
+		performMultipleDeletionsTrackColumns(addrs, behavior, 0, &column_relids);
 		free_object_addresses(addrs);
+
+		/* Check each surviving table after the remaining ALTER subcommands. */
+		foreach(lc, column_relids)
+		{
+			Relation	affected_rel = try_relation_open(lfirst_oid(lc), NoLock);
+
+			if (!affected_rel)
+				continue;
+			if (affected_rel->rd_rel->relkind == RELKIND_RELATION ||
+				affected_rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE)
+				ATGetQueueEntry(wqueue, affected_rel)->check_visible_columns = true;
+			relation_close(affected_rel, NoLock);
+		}
+		list_free(column_relids);
 	}
 
 	/*

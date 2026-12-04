@@ -125,6 +125,10 @@ extern void performDeletionCheck(const ObjectAddress *object,
 extern void performMultipleDeletions(const ObjectAddresses *objects,
 									 DropBehavior behavior, int flags);
 
+extern void performMultipleDeletionsTrackColumns(const ObjectAddresses *objects,
+												 DropBehavior behavior, int flags,
+												 List **column_relids);
+
 extern void recordDependencyOnExpr(const ObjectAddress *depender,
 								   Node *expr, List *rtable,
 								   DependencyType behavior);

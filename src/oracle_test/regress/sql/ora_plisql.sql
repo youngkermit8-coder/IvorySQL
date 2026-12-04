@@ -1568,3 +1568,32 @@ DROP PROCEDURE p_nout_caller(number);
 DROP PROCEDURE p_nout(number, number);
 DROP ROLE regress_proc_out_exec;
 \pset format aligned
+\pset format unaligned
+-- Column drops must not leave a table containing only invisible columns.
+CREATE TABLE drop_visible_direct (a integer, h integer INVISIBLE);
+ALTER TABLE drop_visible_direct DROP COLUMN a;
+ALTER TABLE drop_visible_direct DROP COLUMN a, ADD COLUMN b integer;
+SELECT b FROM drop_visible_direct;
+DROP TABLE drop_visible_direct;
+
+-- An inherited drop can leave the child with only its local invisible column.
+CREATE TABLE drop_visible_parent (a integer);
+CREATE TABLE drop_visible_child (h integer INVISIBLE) INHERITS (drop_visible_parent);
+ALTER TABLE drop_visible_parent DROP COLUMN a;
+SELECT a FROM drop_visible_child;
+ALTER TABLE ONLY drop_visible_parent DROP COLUMN a;
+SELECT a FROM drop_visible_child;
+DROP TABLE drop_visible_child, drop_visible_parent;
+
+-- CASCADE may remove a visible generated column dependent on an invisible one.
+CREATE TABLE drop_visible_cascade (
+  source_value integer INVISIBLE,
+  value integer GENERATED ALWAYS AS (source_value + 1) STORED,
+  hidden integer INVISIBLE
+);
+ALTER TABLE drop_visible_cascade DROP COLUMN source_value CASCADE;
+SELECT value FROM drop_visible_cascade;
+ALTER TABLE drop_visible_cascade DROP COLUMN source_value CASCADE, ADD COLUMN replacement integer;
+SELECT replacement FROM drop_visible_cascade;
+DROP TABLE drop_visible_cascade;
+\pset format aligned

@@ -417,6 +417,18 @@ void
 performMultipleDeletions(const ObjectAddresses *objects,
 						 DropBehavior behavior, int flags)
 {
+	performMultipleDeletionsTrackColumns(objects, behavior, flags, NULL);
+}
+
+/*
+ * Optionally collect relation OIDs for user columns removed by the deletion,
+ * including columns removed through dependencies.
+ */
+void
+performMultipleDeletionsTrackColumns(const ObjectAddresses *objects,
+									 DropBehavior behavior, int flags,
+									 List **column_relids)
+{
 	Relation	depRel;
 	ObjectAddresses *targetObjects;
 	int			i;
@@ -497,6 +509,18 @@ performMultipleDeletions(const ObjectAddresses *objects,
 								 targetObjects,
 								 objects,
 								 &depRel);
+		}
+	}
+
+	if (column_relids)
+	{
+		for (i = 0; i < targetObjects->numrefs; i++)
+		{
+			const ObjectAddress *object = &targetObjects->refs[i];
+
+			if (object->classId == RelationRelationId && object->objectSubId > 0)
+				*column_relids = list_append_unique_oid(*column_relids,
+													   object->objectId);
 		}
 	}
 

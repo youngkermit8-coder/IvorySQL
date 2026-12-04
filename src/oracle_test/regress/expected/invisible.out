@@ -265,8 +265,7 @@ SELECT a,b,c FROM htest2;
  1 | 2 | 2
 (1 row)
 
-ALTER TABLE htest2 DROP COLUMN b;
-ALTER TABLE htest2 ADD COLUMN b int;
+ALTER TABLE htest2 DROP COLUMN b, ADD COLUMN b int;
 INSERT INTO htest2 VALUES (4);
 SELECT a,b,c FROM htest2;
  a | b | c 
